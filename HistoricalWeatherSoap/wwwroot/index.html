@@ -1,0 +1,177 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Historical Weather (SOAP)</title>
+    <style>
+        body {
+            font-family: system-ui,Arial,sans-serif;
+            max-width: 780px;
+            margin: 40px auto;
+            padding: 0 16px
+        }
+
+        form {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 12px;
+            align-items: end
+        }
+
+        label {
+            display: flex;
+            flex-direction: column;
+            font-weight: 600;
+            font-size: 14px
+        }
+
+        input, button {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 8px
+        }
+
+        button {
+            cursor: pointer
+        }
+
+        .card {
+            margin-top: 18px;
+            padding: 16px;
+            border: 1px solid #e6e6e6;
+            border-radius: 12px
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 160px 1fr;
+            gap: 10px;
+            margin: 6px 0
+        }
+
+        .muted {
+            color: #666;
+            font-size: 12px
+        }
+    </style>
+</head>
+<body>
+    <h1>Historical Weather</h1>
+    <p class="muted">Calls your SOAP endpoint <code>/WeatherHistory.svc</code>.</p>
+
+    <form id="q">
+        <label>
+            City
+            <input id="city" required placeholder="Melbourne" />
+        </label>
+        <label>
+            Date
+            <input id="date" type="date" required />
+        </label>
+        <button type="submit">Get Weather</button>
+    </form>
+
+    <div id="out" class="card" hidden></div>
+
+    <script>
+        function escapeXml(s) {
+            return s.replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+        }
+
+        async function callSoap(city, dateStr) {
+            // Format date as yyyy-mm-ddT00:00:00
+            const payloadDate = `${dateStr}T00:00:00`;
+            const xml =
+                `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tem="http://tempuri.org/">
+      <soapenv:Header/>
+      <soapenv:Body>
+        <tem:GetByCityAndDate>
+          <tem:city>${escapeXml(city)}</tem:city>
+          <tem:date>${payloadDate}</tem:date>
+        </tem:GetByCityAndDate>
+      </soapenv:Body>
+</soapenv:Envelope>`;
+
+            const res = await fetch('/WeatherHistory.svc', {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/xml; charset=utf-8', 'Accept': 'text/xml' },
+                body: xml
+
+            });
+            const text = await res.text();
+
+            const doc = new DOMParser().parseFromString(text, 'text/xml');
+            const get = tag => (doc.getElementsByTagName(tag)[0]?.textContent ?? '');
+            return {
+                city: get('City'),
+                date: get('Date'),
+                temperatureC: get('TemperatureC'),
+                humidity: get('Humidity'),
+                windKph: get('WindKph'),
+                conditions: get('Conditions')
+            };
+        }
+
+        document.getElementById('q').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const city = document.getElementById('city').value.trim();
+            const date = document.getElementById('date').value;
+            const out = document.getElementById('out');
+            out.hidden = false;
+            out.textContent = 'Loading…';
+
+            try {
+                const r = await callSoap(city, date);
+                out.innerHTML = `
+          <div class="row"><div>City</div><div><b>${r.city}</b></div></div>
+          <div class="row"><div>Date</div><div>${r.date}</div></div>
+          <div class="row"><div>Temperature</div><div>${r.temperatureC} °C</div></div>
+          <div class="row"><div>Humidity</div><div>${r.humidity} %</div></div>
+          <div class="row"><div>Wind</div><div>${r.windKph} kph</div></div>
+          <div class="row"><div>Conditions</div><div>${r.conditions}</div></div>`;
+            } catch (err) {
+                out.textContent = 'Error: ' + err;
+            }
+        });
+    </script>
+</body>
+</html>
+
+
+<script>
+    const endpoint = "/WeatherHistory.svc"; 
+
+    function buildEnvelope(city, dateStr) {
+        const iso = new Date(dateStr).toISOString().slice(0, 19);
+        return `<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+  <s:Body>
+    <GetByCityAndDate xmlns="http://tempuri.org/">
+      <city>${city}</city>
+      <date>${iso}</date>
+    </GetByCityAndDate>
+  </s:Body>
+</s:Envelope>`;
+    }
+
+    document.getElementById("go").addEventListener("click", async () => {
+        const city = document.getElementById("city").value.trim();
+        const date = document.getElementById("date").value;
+        if (!city || !date) return;
+
+        const res = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+                "Content-Type": "text/xml; charset=utf-8",
+                "SOAPAction": "\"http://tempuri.org/IWeatherHistoryService/GetByCityAndDate\""
+            },
+            body: buildEnvelope(city, date)
+        });
+
+        const xml = await res.text();
+        const doc = new DOMParser().parseFromString(xml, "text/xml");
+        const node = doc.getElementsByTagName("GetByCityAndDateResult")[0];
+        document.getElementById("out").textContent = node ? node.textContent : xml;
+    });
+</script>

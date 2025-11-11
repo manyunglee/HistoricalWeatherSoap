@@ -1,0 +1,6 @@
+@HistoricalWeatherSoap_HostAddress = http://localhost:5254
+
+GET {{HistoricalWeatherSoap_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
